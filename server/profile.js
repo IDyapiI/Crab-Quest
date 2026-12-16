@@ -9,7 +9,6 @@ const { parseMcp } = require('./events');
 const DATA_DIR = process.env.CRAB_QUEST_DATA || path.join(__dirname, '..', 'data');
 const PROFILE_FILE = path.join(DATA_DIR, 'profile.json');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
-const MAX_LEVEL = 99;
 
 const ITEMS = Object.fromEntries(SHOP_ITEMS.map(it => [it.id, it]));
 
@@ -29,6 +28,9 @@ function freshProfile() {
     daily: null,
     settings: { permissions: { enabled: false, wait: 45 } },
     effects: [],      // active consumables: { itemId, type, data, expiresAt }
+    pets: {},         // companion item id -> tool calls made while equipped (evolution)
+    villageDecor: {}, // village key -> [decor item id or null] per slot
+    day: null,        // today's tokens and how many token-tier bosses came: { date, tokens, bosses }
     createdAt: new Date().toISOString(),
   };
 }
@@ -45,6 +47,8 @@ function load(saved) {
   return {
     ...base, ...saved,
     stats: { ...base.stats, ...saved.stats },
+    pets: { ...saved.pets },
+    villageDecor: { ...saved.villageDecor },
     loadout: { ...base.loadout, ...saved.loadout },
     settings: { permissions: { ...base.settings.permissions, ...(saved.settings && saved.settings.permissions) } },
   };
@@ -66,8 +70,25 @@ function flush() {
   writeAtomic(PROFILE_FILE, profile);
   writeAtomic(SESSIONS_FILE, sessions);
 }
+// While the Claude Code mod plays, it owns these files too: every change is
+// written at once and fresh data is read before each change (see reload).
+let immediate = false;
 function save() {
+  if (immediate) return flush();
   if (!saveTimer) saveTimer = setTimeout(flush, 1000);
+}
+
+// Re-reads both files, dropping what is in memory: the mod wrote them.
+function reload() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  profile = load(readJson(PROFILE_FILE, {}));
+  sessions = readJson(SESSIONS_FILE, {});
+}
+
+function setShared(on) {
+  if (on && saveTimer) flush();
+  immediate = !!on;
 }
 process.on('exit', () => { if (saveTimer) flush(); });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (saveTimer) flush(); process.exit(0); });
@@ -77,7 +98,7 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (saveTimer) 
 const xpForLevel = level => Math.floor(100 * Math.pow(level, 1.5));
 function levelFromXp(xp) {
   let level = 1;
-  while (level < MAX_LEVEL && xp >= xpForLevel(level + 1)) level++;
+  while (xp >= xpForLevel(level + 1)) level++;
   return level;
 }
 
@@ -154,12 +175,12 @@ function dailyTick(type, amount, out, match = () => true) {
   }
 }
 
-function gainXp(amount, out, { boost = true } = {}) {
+function gainXp(amount, out, { boost = true, daily: countsForDaily = true } = {}) {
   const gained = Math.round(amount * (boost ? multiplier('xp_boost') : 1));
   const before = levelFromXp(profile.xp);
   profile.xp += gained;
   out.xp += gained;
-  dailyTick('xp', gained, out);
+  if (countsForDaily) dailyTick('xp', gained, out);
   const after = levelFromXp(profile.xp);
   if (after > before) {
     let bonus = 0;
@@ -253,9 +274,46 @@ function ensureMcpSlot(server) {
 
 function sessionRecord(id) {
   if (!sessions[id]) {
-    sessions[id] = { title: null, project: null, startedAt: new Date().toISOString(), endedAt: null, toolCalls: 0, tokens: 0, costUsd: 0, compacts: 0, xpEarned: 0, tools: {} };
+    sessions[id] = {
+      title: null, project: null, startedAt: new Date().toISOString(), endedAt: null,
+      toolCalls: 0, tokens: 0, costUsd: 0, compacts: 0, xpEarned: 0, tools: {},
+      credited: { session: false, calls: 0, agents: 0, tokens: 0 },
+    };
   }
   return sessions[id];
+}
+
+// What a session has already given to the progression, kept apart from its
+// history so a transcript sync never rewards the same work twice. Records
+// from before this field existed were fully credited when they were written.
+const AGENT_TOOLS = ['Agent', 'Task'];
+function credited(rec) {
+  if (!rec.credited) {
+    const agents = AGENT_TOOLS.reduce((n, t) => n + ((rec.tools || {})[t] || 0), 0);
+    rec.credited = { session: true, calls: rec.toolCalls || 0, agents, tokens: rec.tokens || 0 };
+  }
+  return rec.credited;
+}
+
+// ---- pet evolution: the equipped companion grows with every tool call ----
+
+const PET_STAGES = [{ at: 0, name: 'Baby' }, { at: 300, name: 'Grown' }, { at: 1500, name: 'Ascended' }];
+const petStage = xp => PET_STAGES.filter(s => xp >= s.at).length - 1;
+
+function petTick(out) {
+  const id = profile.loadout.companion;
+  if (!id) return;
+  const before = profile.pets[id] || 0;
+  profile.pets[id] = before + 1;
+  const stage = petStage(before + 1);
+  if (stage > petStage(before)) out.petEvolved = { name: ITEMS[id].name, stage, stageName: PET_STAGES[stage].name };
+}
+
+function petInfo() {
+  return Object.fromEntries(Object.entries(profile.pets).map(([id, xp]) => {
+    const stage = petStage(xp), next = PET_STAGES[stage + 1];
+    return [id, { xp, stage, stageName: PET_STAGES[stage].name, next: next ? next.at : null }];
+  }));
 }
 
 // ---- gameplay hooks, called by the store for each event ----
@@ -263,6 +321,7 @@ function sessionRecord(id) {
 function onToolUsed(sessionId, tool) {
   const out = newOutcome();
   const rec = sessionRecord(sessionId);
+  credited(rec).calls++;
   profile.stats.toolCalls++;
   rec.toolCalls++;
   rec.tools[tool] = (rec.tools[tool] || 0) + 1;
@@ -270,6 +329,7 @@ function onToolUsed(sessionId, tool) {
   const counts = toolCounts();
   counts[tool] = (counts[tool] || 0) + 1;
   rec.xpEarned += gainXp(5, out);
+  petTick(out);
   const d = daily();
   dailyTick('tools_total', 1, out);
   dailyTick('tool', 1, out, q => q.tool === tool);
@@ -280,19 +340,21 @@ function onToolUsed(sessionId, tool) {
 
 function onSessionSeen(sessionId, meta = {}) {
   const out = newOutcome();
-  const isNew = !sessions[sessionId];
   const rec = sessionRecord(sessionId);
   if (meta.title) rec.title = meta.title;
   if (meta.project) rec.project = meta.project;
   rec.endedAt = new Date().toISOString();
-  if (isNew) profile.stats.sessions++;
+  const c = credited(rec);
+  if (!c.session) { c.session = true; profile.stats.sessions++; }
   return finish(out);
 }
 
 function onSubagent(sessionId) {
   const out = newOutcome();
   profile.stats.subagents++;
-  sessionRecord(sessionId).xpEarned += gainXp(20, out);
+  const rec = sessionRecord(sessionId);
+  credited(rec).agents++;
+  rec.xpEarned += gainXp(20, out);
   dailyTick('subagent', 1, out);
   return finish(out);
 }
@@ -308,14 +370,18 @@ function onCompact(sessionId) {
 
 // Token totals come from the transcript; only the growth since the last
 // reading is added, and the last reading is persisted with the session.
-function onUsage(sessionId, tokens, costUsd) {
+function onUsage(sessionId, tokens, costUsd, days) {
   const out = newOutcome();
   const rec = sessionRecord(sessionId);
-  if (tokens > rec.tokens) {
-    profile.stats.tokens += tokens - rec.tokens;
-    rec.tokens = tokens;
+  const c = credited(rec);
+  if (tokens > c.tokens) {
+    profile.stats.tokens += tokens - c.tokens;
+    dayRecord().tokens += tokens - c.tokens;
+    c.tokens = tokens;
   }
+  rec.tokens = Math.max(rec.tokens, tokens);
   if (costUsd != null) rec.costUsd = costUsd;
+  if (days) rec.days = days;
   return finish(out);
 }
 
@@ -357,9 +423,42 @@ function equip(slot, itemId) {
   return { ok: true };
 }
 
+// Puts an owned furniture item on a village slot (null empties it). An item
+// stands in one village at a time: placing it elsewhere moves it there.
+function placeVillageDecor(village, slot, itemId) {
+  if (itemId) {
+    const item = ITEMS[itemId];
+    if (!item || item.category !== 'decor') return { error: 'Only furniture can be placed' };
+    if (!profile.inventory[itemId]) return { error: 'Not owned' };
+    for (const slots of Object.values(profile.villageDecor)) {
+      for (let i = 0; i < slots.length; i++) if (slots[i] === itemId) slots[i] = null;
+    }
+  }
+  const slots = profile.villageDecor[village] || (profile.villageDecor[village] = []);
+  slots[slot] = itemId || null;
+  save();
+  return { ok: true };
+}
+
+const villageDecor = key => profile.villageDecor[key] || [];
+
 // ---- bosses ----
 
-const { DROPS } = require('./boss');
+const { DROPS, tiersReached } = require('./boss');
+
+function dayRecord() {
+  if (!profile.day || profile.day.date !== today()) profile.day = { date: today(), tokens: 0, bosses: 0 };
+  return profile.day;
+}
+
+// The next token tier owed a boss today (1, 2, ...), claimed at once; or 0.
+function claimBossTier() {
+  const d = dayRecord();
+  if (tiersReached(d.tokens) <= d.bosses) return 0;
+  d.bosses++;
+  save();
+  return d.bosses;
+}
 
 function bossDefeated(sessionId, boss) {
   const out = newOutcome();
@@ -415,7 +514,7 @@ function snapshot() {
     xp: profile.xp,
     level,
     levelXp: xpForLevel(level),
-    nextLevelXp: level >= MAX_LEVEL ? null : xpForLevel(level + 1),
+    nextLevelXp: xpForLevel(level + 1),
     gold: profile.gold,
     stats: { ...profile.stats, uniqueTools: profile.uniqueTools.length },
     toolCounts: toolCounts(),
@@ -423,6 +522,7 @@ function snapshot() {
     loadout: profile.loadout,
     inventory: profile.inventory,
     effects: activeEffects(),
+    pets: petInfo(),
     achievements: { unlocked: Object.keys(profile.achievements).length, total: ACHIEVEMENTS.length },
     daily: (({ date, quests, bonusClaimed }) => ({ date, quests, bonusClaimed, bonus: DAILY_BONUS }))(daily()),
   };
@@ -442,21 +542,63 @@ function history() {
     .sort((x, y) => (y.startedAt || '').localeCompare(x.startedAt || ''));
 }
 
-function mergeSession(id, data) {
+// Brings a transcript's totals into the history. With rewards, whatever the
+// session has not credited yet counts as if it had happened live (+5 XP per
+// tool call, +20 per sub-agent), without touching today's daily quests.
+function importSession(id, data, { rewards = false } = {}) {
+  const out = newOutcome();
+  const isNew = !sessions[id];
   const rec = sessionRecord(id);
-  for (const [k, v] of Object.entries(data)) {
-    if (v == null) continue;
-    if (k === 'startedAt') rec.startedAt = !rec.startedAt || v < rec.startedAt ? v : rec.startedAt;
-    else if (typeof v === 'number' && typeof rec[k] === 'number') rec[k] = Math.max(rec[k], v);
-    else rec[k] = v;
+  const c = credited(rec); // taken before the history grows
+
+  const norm = tools => {
+    const m = {};
+    for (const [t, n] of Object.entries(tools || {})) m[countKey(t)] = (m[countKey(t)] || 0) + n;
+    return m;
+  };
+  const before = norm(rec.tools), found = norm(data.tools);
+  const counts = toolCounts();
+  let newCalls = 0;
+  for (const [t, n] of Object.entries(found)) {
+    const extra = n - (before[t] || 0);
+    if (extra > 0) { counts[t] = (counts[t] || 0) + extra; newCalls += extra; } // villager ranks
+    before[t] = Math.max(before[t] || 0, n);
+  }
+  rec.tools = before;
+  if (data.title && (isNew || !rec.title)) rec.title = data.title;
+  if (data.project && !rec.project) rec.project = data.project;
+  if (data.startedAt && (!rec.startedAt || data.startedAt < rec.startedAt)) rec.startedAt = data.startedAt;
+  if (data.endedAt && (!rec.endedAt || data.endedAt > rec.endedAt)) rec.endedAt = data.endedAt;
+  rec.toolCalls = Math.max(rec.toolCalls, data.toolCalls || 0);
+  rec.tokens = Math.max(rec.tokens, data.tokens || 0);
+  rec.costUsd = Math.max(rec.costUsd || 0, data.costUsd || 0);
+  if (data.days) rec.days = data.days;
+
+  const gained = { calls: 0, agents: 0, tokens: 0, session: false };
+  if (rewards) {
+    const agents = AGENT_TOOLS.reduce((n, t) => n + (found[t] || 0), 0);
+    gained.calls = Math.max(0, (data.toolCalls || 0) - c.calls);
+    gained.agents = Math.max(0, agents - c.agents);
+    gained.tokens = Math.max(0, (data.tokens || 0) - c.tokens);
+    gained.session = !c.session;
+    c.calls += gained.calls; c.agents += gained.agents; c.tokens += gained.tokens; c.session = true;
+    profile.stats.toolCalls += gained.calls;
+    profile.stats.subagents += gained.agents;
+    profile.stats.tokens += gained.tokens;
+    if (gained.session) profile.stats.sessions++;
+    for (const t of Object.keys(found)) if (!profile.uniqueTools.includes(t)) profile.uniqueTools.push(t);
+    rec.xpEarned += gainXp(gained.calls * 5 + gained.agents * 20, out, { boost: false, daily: false });
+    checkAchievements(out);
   }
   save();
+  return { isNew, newCalls, gained, outcome: out };
 }
 
 module.exports = {
-  onToolUsed, onSessionSeen, onSubagent, onCompact, onUsage, bossDefeated, ensureMcpSlot,
-  buy, use, equip, fish, settings, updateSettings,
-  snapshot, achievementList, history, mergeSession, flush,
+  onToolUsed, onSessionSeen, onSubagent, onCompact, onUsage, bossDefeated, claimBossTier, ensureMcpSlot,
+  buy, use, equip, placeVillageDecor, villageDecor, fish, settings, updateSettings,
+  snapshot, achievementList, history, importSession, flush, reload, setShared,
+  dataDir: DATA_DIR,
   catalog: { items: SHOP_ITEMS, fish: FISH },
   get raw() { return profile; },
   get sessions() { return sessions; },

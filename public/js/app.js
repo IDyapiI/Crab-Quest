@@ -6,9 +6,11 @@ import { renderGuide, villagerCard } from './guide.js';
 import { clawdSprites, iconSprites } from './sprites.js';
 import { STATIONS, GUILD_MASTER, stationCounts, stationKeyFor, mcpStation, tierFor, VILLAGER_TIERS } from './tools.js';
 import { weatherFor } from './fx.js';
+import { villageFor, villagesLoaded, reloadVillages, furnitureThumb } from './village.js';
+import { renderWorld } from './worldmap.js';
 
 const $ = id => document.getElementById(id);
-const views = { title: $('title-screen'), game: $('game-view'), grid: $('grid-view'), guide: $('guide-view') };
+const views = { title: $('title-screen'), game: $('game-view'), grid: $('grid-view'), guide: $('guide-view'), world: $('world-view') };
 
 const icons = iconSprites(2);
 const iconUrl = Object.fromEntries(Object.entries(icons).map(([k, c]) => [k, c.toDataURL()]));
@@ -54,6 +56,8 @@ async function loadPlayer() {
 function equippedItems(profile = player.profile) {
   const out = {};
   for (const [slot, id] of Object.entries((profile && profile.loadout) || {})) out[slot] = id ? player.byId[id] || null : null;
+  const pet = out.companion && profile.pets && profile.pets[out.companion.id];
+  if (pet) out.companion = { ...out.companion, stage: pet.stage };
   return out;
 }
 
@@ -72,6 +76,17 @@ function xpPercent(p) {
   return ((p.xp - p.levelXp) / (p.nextLevelXp - p.levelXp)) * 100;
 }
 
+// Profile banners: a new colour every 25 levels, past the old level 99 cap.
+const LEVEL_BANNERS = [
+  [200, 'LEGEND', 'legend'], [175, 'MYTHIC', 'mythic'], [150, 'DIAMOND', 'diamond'], [125, 'RUBY', 'ruby'],
+  [100, 'PLATINUM', 'platinum'], [75, 'GOLD', 'gold'], [50, 'SILVER', 'silver'], [25, 'BRONZE', 'bronze'], [1, 'WOOD', 'wood'],
+];
+function showLevel(el, level) {
+  const [, name, id] = LEVEL_BANNERS.find(([min]) => level >= min);
+  el.textContent = `${name} · LV.${level}`;
+  el.className = `lvl banner banner-${id}`;
+}
+
 function titleOf(profile) {
   const t = equippedItems(profile).title;
   return t ? t.data.text : '';
@@ -87,7 +102,7 @@ function renderProfileCard() {
   $('title-profile').hidden = !p;
   if (!p) return;
   $('pc-name').textContent = p.name.toUpperCase() + (titleOf(p) ? ` · ${titleOf(p).toUpperCase()}` : '');
-  $('pc-level').textContent = `LV.${p.level}`;
+  showLevel($('pc-level'), p.level);
   $('pc-xp').style.width = `${xpPercent(p)}%`;
   $('pc-gold').textContent = p.gold;
   $('pc-ach').textContent = `★ ${p.achievements.unlocked}/${p.achievements.total} achievements · ${dailyText(p).toLowerCase()}`;
@@ -106,7 +121,96 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-open]');
   if (b && player.profile) panels[b.dataset.open].open();
   if (e.target.closest('[data-guide]')) openGuidePage();
+  if (e.target.closest('[data-world]')) openWorldPage();
 });
+
+// ---- build mode: a bubble to pick the furniture for a glowing spot ----
+
+const picker = $('build-picker');
+let pick = null; // { village, slot }
+
+function closePicker() {
+  picker.hidden = true;
+  pick = null;
+}
+
+async function openPicker(village, slot, at) {
+  const asked = pick = { village: village.key, slot };
+  const list = await fetch('/api/villages').then(r => r.json()); // fresh: where each piece stands now
+  if (pick !== asked) return; // closed, or another spot clicked, while loading
+  const placedIn = {};
+  for (const x of list) (x.decor || []).forEach(id => { if (id) placedIn[id] = x.name; });
+  const current = (village.decor || [])[slot] || null;
+  const owned = Object.keys((player.profile && player.profile.inventory) || {}).filter(id => id.startsWith('decor_') && player.byId[id]);
+  picker.innerHTML = owned.length
+    ? owned.map(id => {
+      const name = player.byId[id].name;
+      const elsewhere = placedIn[id] && id !== current ? placedIn[id] : null;
+      return `<button type="button" class="pick${id === current ? ' on' : ''}" data-item="${esc(id)}" title="${esc(name)}${elsewhere ? ` (moves it from ${esc(elsewhere)})` : ''}">
+        <img src="${furnitureThumb(id)}" alt="${esc(name)}">${elsewhere ? '<i aria-hidden="true"></i>' : ''}</button>`;
+    }).join('') + (current ? '<button type="button" class="pick clear" data-item="" title="Empty this spot">✕</button>' : '')
+    : '<p class="muted">No furniture yet: buy some in the shop (S).</p>';
+  picker.hidden = false;
+  const w = picker.offsetWidth;
+  picker.style.left = `${Math.max(8, Math.min(at.x - w / 2, innerWidth - w - 8))}px`;
+  picker.style.top = `${Math.min(at.y + 16, innerHeight - picker.offsetHeight - 8)}px`;
+}
+
+picker.addEventListener('click', async e => {
+  const b = e.target.closest('[data-item]');
+  if (!b || !pick) return;
+  const { village, slot } = pick;
+  closePicker();
+  const res = await fetch('/api/villages/decor', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ village, slot, itemId: b.dataset.item || null }),
+  }).then(r => r.json());
+  if (!res.error) reloadVillages();
+});
+// A click anywhere else closes the bubble (clicks on the map are handled by the game).
+document.addEventListener('pointerdown', e => {
+  if (!picker.hidden && !picker.contains(e.target) && e.target.id !== 'world') closePicker();
+});
+
+// ---- world map: one village per project ----
+
+let worldReturn = '';
+function openWorldPage() {
+  worldReturn = location.search.slice(1);
+  go('view=world');
+}
+
+function openWorld() {
+  show('world');
+  window.scrollTo(0, 0);
+  const el = $('world-map');
+  el.innerHTML = '<p class="muted">Loading the map…</p>';
+  const load = async () => {
+    try {
+      const [villages, sessions] = await Promise.all([fetch('/api/villages'), fetch('/api/sessions')].map(p => p.then(r => r.json())));
+      renderWorld(el, villages, sessions);
+    } catch {
+      el.innerHTML = '<p class="muted">The map could not be loaded.</p>';
+    }
+  };
+  load();
+  const poll = setInterval(load, 15000);
+  const enter = e => {
+    const card = e.target.closest('[data-session]');
+    if (card && (e.type === 'click' || e.key === 'Enter')) go(`session=${encodeURIComponent(card.dataset.session)}`);
+  };
+  const onKey = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) go(worldReturn); };
+  el.addEventListener('click', enter);
+  el.addEventListener('keydown', enter);
+  document.addEventListener('keydown', onKey);
+  $('btn-world-back').onclick = () => go(worldReturn);
+  return () => {
+    clearInterval(poll);
+    el.removeEventListener('click', enter);
+    el.removeEventListener('keydown', enter);
+    document.removeEventListener('keydown', onKey);
+  };
+}
 
 // ---- village guide ----
 
@@ -273,6 +377,7 @@ function route() {
   if (params.get('session')) teardown = openGame(params.get('session'));
   else if (params.get('view') === 'grid') teardown = openGrid();
   else if (params.get('view') === 'guide') teardown = openGuide();
+  else if (params.get('view') === 'world') teardown = openWorld();
   else teardown = openTitle();
 }
 
@@ -333,6 +438,7 @@ function openTitle() {
   const onKey = e => {
     if (document.querySelector('dialog[open]')) return;
     if (e.key.toLowerCase() === 'v') return openGuidePage();
+    if (e.key.toLowerCase() === 'w') return openWorldPage();
     const panel = PANEL_KEYS[e.key.toLowerCase()];
     if (panel && player.profile) return panels[panel].open(panel === 'journal' ? 'daily' : undefined);
     if (e.key === 'ArrowDown') selected = Math.min(sessions.length - 1, selected + 1);
@@ -364,6 +470,7 @@ function openGame(sessionId) {
   show('game');
   const game = createGame($('world'), {
     onVillagerClick: key => player.profile && showVillager(key),
+    onBuildSlot: (village, slot, at) => (slot == null ? closePicker() : openPicker(village, slot, at)),
     // Rewards are granted by the server, which broadcasts the new profile.
     onCatch: f => fetch('/api/fish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fishId: f.id }) }),
   });
@@ -442,13 +549,20 @@ function openGame(sessionId) {
     if ((e.target.closest && e.target.closest('input, textarea')) || document.querySelector('dialog[open]')) return;
     const k = e.key.toLowerCase();
     if (k === ' ') { e.preventDefault(); game.reel(); }
-    else if (k === 'escape') { if (game.state.house.open) game.toggleHouse(); else go(''); }
-    else if (k === 'e') game.toggleHouse();
+    else if (k === 'escape') {
+      if (!picker.hidden) closePicker();
+      else if (game.state.build) game.toggleBuild(false);
+      else if (game.state.house.open) game.toggleHouse();
+      else go('');
+    }
+    else if (k === 'e') { closePicker(); game.toggleHouse(); }
     else if (k === 'f') { if (game.state.house.open) game.toggleHouse(); else game.toggleFishing(); }
     else if (k === 's') { e.preventDefault(); shop.open(); }
     else if (k === 'i') { e.preventDefault(); pip.toggle(); }
     else if (PANEL_KEYS[k] && player.profile) { e.preventDefault(); panels[PANEL_KEYS[k]].open(); }
     else if (k === 'v') { e.preventDefault(); openGuidePage(); }
+    else if (k === 'w') { e.preventDefault(); openWorldPage(); }
+    else if (k === 'b') { e.preventDefault(); closePicker(); game.toggleBuild(); }
     else if (k === 'c') {
       const on = crt.classList.toggle('on');
       try { localStorage.setItem('cq-crt', on ? '1' : '0'); } catch { /* ignore */ }
@@ -482,6 +596,7 @@ function openGame(sessionId) {
 
   return () => {
     disconnect();
+    closePicker();
     game.destroy();
     document.removeEventListener('keydown', onKey);
     $('debug').hidden = true;
@@ -555,7 +670,12 @@ function createHud() {
 
   function update(s) {
     if (!s) return;
-    $('hud-project').textContent = s.project || '';
+    const showVillage = () => {
+      const village = villageFor(s.project);
+      $('hud-project').textContent = village ? `${s.project} · VILLAGE LV.${village.level}` : (s.project || '');
+    };
+    showVillage();
+    villagesLoaded().then(showVillage);
     $('hud-title').textContent = s.title || s.id;
     document.title = `${s.title || 'Session'} · Crab Quest`;
     status(s.status);
@@ -622,9 +742,9 @@ function createHud() {
     $('hud-name').textContent = p.name.toUpperCase();
     $('hud-title-line').textContent = titleOf(p);
     $('hud-daily').textContent = dailyText(p);
-    $('hud-level').textContent = `LV.${p.level}`;
+    showLevel($('hud-level'), p.level);
     $('hud-xp').style.width = `${xpPercent(p)}%`;
-    $('hud-xp-text').textContent = p.nextLevelXp ? `${p.xp} / ${p.nextLevelXp}` : `${p.xp} · MAX`;
+    $('hud-xp-text').textContent = `${p.xp} / ${p.nextLevelXp}`;
     $('hud-gold').textContent = p.gold;
     const now = Date.now();
     $('hud-effects').textContent = (p.effects || []).map(e => `${{ xp_boost: 'XP', gold_boost: 'GOLD', fish_lure: 'LURE' }[e.type] || e.type} x${e.data.multiplier || ''} ${Math.ceil((e.expiresAt - now) / 60000)}m`).join(' · ');

@@ -161,6 +161,17 @@ dialog::backdrop { background: rgba(7,5,12,0.7); }
 #hud-hero { width: 48px; height: 48px; background: rgba(0,0,0,0.25); box-shadow: 0 0 0 2px var(--ink); }
 .hero-name { font-family: var(--pixel); font-size: 11px; }
 .lvl { color: var(--gold); margin-left: 6px; }
+.lvl.banner { display: inline-block; padding: 3px 6px 2px; color: #fff; text-shadow: 1px 1px 0 rgba(0,0,0,.6); box-shadow: 2px 2px 0 rgba(0,0,0,.35); }
+.banner-wood { background: #8a5a2b; }
+.banner-bronze { background: #b0703a; }
+.banner-silver { background: #8d99a6; }
+.banner-gold { background: #c99a1e; }
+.banner-platinum { background: linear-gradient(90deg, #6fb7c9, #c9eef5, #6fb7c9); color: #17323a; text-shadow: none; }
+.banner-ruby { background: #b3233c; }
+.banner-diamond { background: linear-gradient(90deg, #4f8cff, #b6e3ff, #4f8cff); color: #0f2346; text-shadow: none; }
+.banner-mythic { background: linear-gradient(90deg, #7a2fd0, #e05cff, #7a2fd0); }
+.banner-legend { background: linear-gradient(90deg, #ff4d4d, #ffcc33, #4dd2ff, #b84dff, #ff4d4d); background-size: 200% 100%; animation: legend-banner 4s linear infinite; }
+@keyframes legend-banner { to { background-position: 200% 0; } }
 
 .bar-label { display: flex; justify-content: space-between; font-family: var(--pixel); font-size: 8px; color: var(--muted); margin: 10px 0 5px; }
 .bar { height: 14px; background: var(--ink); box-shadow: inset 0 0 0 2px #3a3260; padding: 3px; }
@@ -550,3 +561,24 @@ dialog.villager-dialog.parchment .vcard { background: none; box-shadow: none; bo
 @media (max-width: 600px) {
   .parchment .guide { padding: 24px 18px 30px; margin: 20px 10px; }
 }
+
+/* ---- world map ---- */
+.world { max-width: 1280px; margin: 0 auto; padding: 22px; }
+.world-intro { margin-bottom: 16px; }
+.world-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 18px; }
+.village-card { display: flex; flex-direction: column; gap: 10px; }
+.village-card.live { cursor: pointer; border-color: var(--gold); }
+.village-card.live:hover, .village-card.live:focus { outline: 2px solid var(--gold); outline-offset: 2px; }
+.village-pic { width: 100%; aspect-ratio: 160 / 64; image-rendering: pixelated; box-shadow: 0 0 0 2px var(--ink); }
+.village-info h3 { font-family: var(--pixel); font-size: 11px; font-weight: normal; margin-bottom: 6px; overflow-wrap: anywhere; }
+.village-info p { font-size: 18px; line-height: 1.2; }
+.village-card .when { color: var(--gold); font-family: var(--pixel); font-size: 8px; margin-top: 8px; }
+.village-card.dormant .when { color: var(--muted); }
+.village-card.dormant h3 { color: var(--muted); }
+.village-card .cost { color: var(--gold); font-weight: normal; }
+.build-picker { position: fixed; z-index: 50; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; max-width: min(360px, calc(100vw - 16px)); }
+.build-picker .pick { position: relative; width: 56px; height: 56px; display: grid; place-items: center; background: var(--panel-2); border: 2px solid var(--muted); cursor: pointer; color: var(--text); font-family: var(--pixel); font-size: 12px; }
+.build-picker .pick:hover, .build-picker .pick:focus { border-color: var(--gold); }
+.build-picker .pick.on { border-color: var(--gold); background: #3a2f18; }
+.build-picker .pick img { max-width: 48px; max-height: 48px; image-rendering: pixelated; }
+.build-picker .pick i { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; background: var(--gold); }

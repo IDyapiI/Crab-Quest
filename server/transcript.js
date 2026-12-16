@@ -27,8 +27,12 @@ function createReader() {
     firstAt: null,
     lastAt: null,
     cwd: null,
+    toolDays: {}, // tool_use id -> local day it was called
   };
 }
+
+// Local calendar day (YYYY-MM-DD) of a transcript timestamp.
+const localDay = ts => new Date(ts).toLocaleDateString('en-CA');
 
 function firstText(content) {
   if (typeof content === 'string') return content;
@@ -60,6 +64,7 @@ function consumeLine(reader, line) {
     if (block && block.type === 'tool_use' && block.name && block.id) {
       // Tool blocks are unique per line, but guard against rewrites anyway.
       reader.tools[block.id] = block.name;
+      if (obj.timestamp) reader.toolDays[block.id] = localDay(obj.timestamp);
     }
   }
 
@@ -71,6 +76,7 @@ function consumeLine(reader, line) {
       output: u.output_tokens || 0,
       cacheCreation: u.cache_creation_input_tokens || 0,
       cacheRead: u.cache_read_input_tokens || 0,
+      day: obj.timestamp ? localDay(obj.timestamp) : null,
     };
     reader.usageById.set(msg.id || `${reader.offset}:${reader.usageById.size}`, usage);
     reader.lastContext = usage.input + usage.cacheCreation + usage.cacheRead;
@@ -119,6 +125,8 @@ function summarize(transcriptPath) {
   const totals = emptyTotals();
   const models = {};
   const tools = {};
+  const days = {}; // local day -> { tokens, tools, cost }, so stats know when the work happened
+  const dayOf = d => days[d] || (days[d] = { tokens: 0, tools: 0, cost: 0 });
   let cost = 0;
 
   for (const reader of [main, ...subagentFiles(transcriptPath).map(readNew).filter(Boolean)]) {
@@ -133,8 +141,14 @@ function summarize(transcriptPath) {
       m.cacheCreation += u.cacheCreation;
       m.cacheRead += u.cacheRead;
       cost += costOf(u.model, u);
+      if (u.day) {
+        const d = dayOf(u.day);
+        d.tokens += u.input + u.output + u.cacheCreation + u.cacheRead;
+        d.cost += costOf(u.model, u);
+      }
     }
     for (const name of Object.values(reader.tools)) tools[name] = (tools[name] || 0) + 1;
+    for (const day of Object.values(reader.toolDays)) dayOf(day).tools++;
   }
 
   return {
@@ -143,6 +157,7 @@ function summarize(transcriptPath) {
     models,
     tools,
     toolCalls: Object.values(tools).reduce((a, b) => a + b, 0),
+    days,
     estimatedCost: cost,
     lastContext: main.lastContext,
     lastModel: main.lastModel,

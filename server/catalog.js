@@ -158,6 +158,48 @@ SHOP_ITEMS.push(
   i('title_deity', 'Tool Deity', 'Ten thousand hands', 'title', 3000, 50, { text: 'Tool Deity' }),
   i('title_legend', 'Legend of the Terminal', 'Songs are sung — legendary', 'title', 9999, 75, { text: 'Legend of the Terminal' }),
 );
+// ---- v3: content for the levels past 99 ----
+SHOP_ITEMS.push(
+  i('skin_lava', 'Magma Claude', 'Hot reload, literally', 'skin', 700, 35, { body: '#e2552b', light: '#ffb347', dark: '#7a1f0c', eye: '#2a0800', particles: 'fire' }),
+  i('skin_frost', 'Frost Giant', 'Frozen dependencies', 'skin', 900, 45, { body: '#bfe6ff', light: '#ffffff', dark: '#6aa8d8', eye: '#123a5c', particles: 'ice' }),
+  i('skin_matrix', 'Matrix Claude', 'There is no spoon, only tokens', 'skin', 1200, 60, { body: '#0f3d1f', light: '#36d16b', dark: '#06200f', eye: '#9dff9d' }),
+  i('skin_obsidian', 'Obsidian Claude', 'Polished by a thousand sessions', 'skin', 2500, 100, { body: '#2a2238', light: '#6a5a8c', dark: '#110c1a', eye: '#f2c14e' }),
+  i('skin_aurora', 'Aurora Claude', 'Northern lights in a shell — legendary', 'skin', 20000, 150, { body: '#4fd1c5', light: '#b8fff4', dark: '#2b7a8c', eye: '#0b1a2a', particles: 'ice' }),
+
+  i('hat_beanie', 'Cosy Beanie', 'For cold-start servers', 'hat', 150, 5, { hat: 'beanie', color: '#3d7ea6' }),
+  i('hat_propeller', 'Propeller Cap', 'Lift-off on every deploy', 'hat', 400, 25, { hat: 'propeller', color: '#f2c14e' }),
+  i('hat_antenna', 'Signal Antenna', 'Always connected to the MCP guild', 'hat', 800, 40, { hat: 'antenna', color: '#9aa3b5' }),
+  i('hat_crown100', 'Centurion Crown', 'Level one hundred and counting', 'hat', 5000, 100, { hat: 'tophat', color: '#e5e4e2', sparkle: true }),
+
+  i('comp_frog', 'Commit Frog', 'Ribbits on every green build', 'companion', 250, 10, { sprite: 'frog', color: '#63d471' }),
+  i('comp_crab', 'Little Crab', 'A cousin from the coast', 'companion', 400, 20, { sprite: 'crab', color: '#e5534b' }),
+  i('comp_jelly', 'Glow Jelly', 'Drifts through long contexts', 'companion', 650, 35, { sprite: 'jelly', color: '#b779e0', float: true, particles: 'sparkle' }),
+  i('comp_snail', 'Patient Snail', 'Waits for slow CI with you', 'companion', 300, 15, { sprite: 'snail', color: '#d9b38c' }),
+  i('comp_voidcat', 'Void Cat', 'Stares into /dev/null', 'companion', 3000, 110, { sprite: 'cat', color: '#2a2238', float: true, particles: 'sparkle' }),
+  i('comp_crabking', 'Crab King', 'Ruler of every shore — legendary', 'companion', 25000, 175, { sprite: 'crab', color: '#f2c14e', particles: 'sparkle' }),
+
+  i('map_ocean', 'Deep Ocean', 'A village on the sea floor', 'map_theme', 600, 30, { grass: '#1d4e6b', path: '#2f6f8f', tree: '#3fae9b', water: '#0b2840' }),
+  i('map_candy', 'Candy Land', 'Sugar-coated syntax', 'map_theme', 800, 40, { grass: '#ffc8dd', path: '#ffafcc', tree: '#cdb4db', water: '#a2d2ff' }),
+  i('map_retro', 'Amber Terminal', 'Phosphor glow, 1984', 'map_theme', 1500, 70, { grass: '#1a1200', path: '#3a2a00', tree: '#ffb000', water: '#5a3c00' }),
+  i('map_aurora', 'Aurora Night', 'Green skies over the village', 'map_theme', 4000, 125, { grass: '#0d2b2a', path: '#1d4a46', tree: '#4fd1c5', water: '#071a19', stars: true }),
+
+  i('fx_snow', 'Snowfall', 'Your own little winter', 'effect', 300, 15, { type: 'glyph', glyph: 'snow', color: '#e8f4ff', rate: 1, lifetime: 50 }),
+  i('fx_leaves', 'Falling Leaves', 'Autumn follows you', 'effect', 300, 15, { type: 'glyph', glyph: 'leaf', color: '#e07a2e', rate: 1, lifetime: 45 }),
+  i('fx_bolt', 'Static Charge', 'Fast tools, faster sparks', 'effect', 700, 40, { type: 'glyph', glyph: 'bolt', color: '#ffe14d', rate: 1, lifetime: 30 }),
+  i('fx_coins', 'Coin Shower', 'Gold falls from every step', 'effect', 2000, 90, { type: 'glyph', glyph: 'coin', color: '#f2c14e', rate: 1, lifetime: 40 }),
+  i('fx_platinum', 'Platinum Aura', 'A level 100 glow', 'effect', 5000, 100, { type: 'aura', color: '#c9eef5', rate: 5, lifetime: 14 }),
+  i('fx_nebula', 'Nebula Orbit', 'A galaxy of your own — legendary', 'effect', 18000, 160, { type: 'orbit', color: '#e05cff', count: 12 }),
+
+  i('title_centurion', 'the Centurion', 'Past level 100', 'title', 4000, 100, { text: 'the Centurion' }),
+  i('title_bossbane', 'Bossbane', 'Bosses fear your token count', 'title', 2500, 60, { text: 'Bossbane' }),
+  i('title_cachelord', 'Cache Lord', 'Every read is a hit', 'title', 3000, 80, { text: 'Cache Lord' }),
+  i('title_ascended', 'the Ascended', 'Beyond the old cap', 'title', 12000, 150, { text: 'the Ascended' }),
+  i('title_mythic', 'Mythic Architect', 'Spoken of in commit logs — legendary', 'title', 30000, 200, { text: 'Mythic Architect' }),
+
+  i('con_gold_big', 'Gold Fountain', 'Double gold for 10 minutes', 'consumable', 120, 30, { type: 'gold_boost', multiplier: 2, duration: 600, color: '#f2c14e' }, true),
+  i('con_xp_hour', 'Hourglass of XP', 'Double XP for an hour', 'consumable', 400, 60, { type: 'xp_boost', multiplier: 2, duration: 3600, color: '#4fd1c5' }, true),
+  i('con_lure_big', 'Golden Lure', 'Much better fish for 15 minutes', 'consumable', 80, 25, { type: 'fish_lure', bonus: 4, duration: 900, color: '#ffe066' }, true),
+);
 // Boss drops: never sold, only won in fights.
 const D = (id, name, description, category, data) => ({ ...i(id, name, description, category, 0, 1, data), drop: true });
 SHOP_ITEMS.push(
@@ -165,6 +207,8 @@ SHOP_ITEMS.push(
   D('comp_bug', 'Tamed Bug', 'It used to crash prod. Now it follows you', 'companion', { sprite: 'bug', color: '#63d471' }),
   D('title_exterminator', 'the Exterminator', 'No bug survives', 'title', { text: 'the Exterminator' }),
   D('fx_embers', 'Boss Embers', 'Smouldering remains of a victory', 'effect', { type: 'trail', color: '#ff7b00', rate: 2, lifetime: 28 }),
+  D('skin_boss', 'Boss Hide', 'Worn by the beast you beat', 'skin', { body: '#5a2a6b', light: '#9d4fb8', dark: '#2e1238', eye: '#ff3b3b' }),
+  D('comp_tinyhydra', 'Tiny Hydra', 'Three heads, zero failing tests', 'companion', { sprite: 'bug', color: '#e5534b' }),
 );
 for (const it of SHOP_ITEMS) if (/legendary/.test(it.description)) Object.assign(it, L);
 

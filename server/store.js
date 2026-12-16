@@ -169,6 +169,7 @@ function snapshot(s) {
     tools,
     toolCalls: Object.values(tools).reduce((a, b) => a + b, 0),
     tokens: sum ? sum.tokens : null,
+    days: sum ? sum.days : null,
     cost: realCost != null ? realCost : (sum ? sum.estimatedCost : 0),
     costIsEstimate: realCost == null,
     context: context(s),

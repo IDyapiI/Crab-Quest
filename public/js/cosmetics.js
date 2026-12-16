@@ -39,8 +39,13 @@ export function createCosmetics() {
 
     const comp = items.companion && items.companion.data;
     if (!comp) c.pet = null;
-    else if (!c.pet || c.pet.type !== comp.sprite) {
-      c.pet = { type: comp.sprite, float: !!comp.float, fire: comp.particles === 'fire', sparkle: comp.particles === 'sparkle', sprites: petSprites(comp.sprite, comp.color), x: null, y: null, dir: 1 };
+    else {
+      // Evolution: grown pets are bigger, ascended ones sparkle too.
+      const stage = items.companion.stage || 0;
+      const key = comp.sprite + comp.color + stage;
+      if (!c.pet || c.pet.key !== key) {
+        c.pet = { key, type: comp.sprite, float: !!comp.float, fire: comp.particles === 'fire', sparkle: comp.particles === 'sparkle' || stage >= 2, sprites: petSprites(comp.sprite, comp.color, stage ? 4 : 3), x: null, y: null, dir: 1 };
+      }
     }
   };
 

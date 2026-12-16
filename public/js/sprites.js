@@ -144,6 +144,10 @@ const PETS = {
   bat: ['B........B', 'BB..BB..BB', 'BBBBBBBBBB', '.BBKBBKBB.', '..BBBBBB..', '...B..B...'],
   bug: ['.k......k.', '..k....k..', '..BBBBBB..', '.BWKBBWKB.', 'kBBbBBbBBk', '.BBbBBbBB.', 'kBBBBBBBBk', '.k.k..k.k.'],
   miniclawd: ['..........', '.bbbbbbbb.', '.bBBBBBBb.', '.bBKBBKBb.', 'bbBBBBBBbb', '.bBBBBBBb.', '.bbbbbbbb.', '..b.b.b.b.'],
+  frog: ['..WW..WW..', '.WKBBBBKW.', '.BBBBBBBB.', 'BBRRRRRRBB', '.BBBBBBBB.', 'BB.B..B.BB'],
+  crab: ['B........B', 'BB......BB', '.B.K..K.B.', '..BBBBBB..', '.BBBBBBBB.', 'B.BBBBBB.B', '.B.B..B.B.'],
+  jelly: ['..BBBBBB..', '.BBwBBBBB.', 'BBBBBBBBBB', 'BBKBBBBKBB', '.b.b.b.b..', '..b.b.b.b.', '.b.b.b.b..'],
+  snail: ['....AAA...', '...AaaAA..', '..AaAAaA..', '..AaaaAA.K', '..AAAAAABB', 'BBBBBBBBB.'],
 };
 
 // ---- HATS for Clawd: the last row sits on sprite row `base` ----
@@ -160,6 +164,9 @@ const CLAWD_HATS = {
   viking: { base: 2, rows: ['.W............W.', '.WW..........WW.', '..WWHHHHHHHHWW..', '...HHHHHHHHHH...'] },
   halo: { base: 0, rows: ['....yyyyyyyy....', '...y........y...', '....yyyyyyyy....'] },
   horns: { base: 2, rows: ['.H............H.', '.HH..........HH.', '..HH........HH..', '...HHkkkkkkHH...'] },
+  beanie: { base: 2, rows: ['.......W........', '.....HHHHH......', '....HHHHHHH.....', '...hhhhhhhhh....'] },
+  propeller: { base: 2, rows: ['...RRRR.BBBB....', '.......k........', '.....HHHHH......', '....HHyHyHH.....', '...HHHHHHHHH....'] },
+  antenna: { base: 2, rows: ['...y........y...', '....k......k....', '.....k....k.....', '.....HHHHHH.....'] },
   legend: { base: 2, rows: ['...y..y..y..y...', '..y.y.y..y.y.y..', '..yRyByyGyRyBy..', '..yyyyyyyyyyyy..'] },
 };
 
@@ -180,13 +187,17 @@ export const GLYPHS = {
   note: ['..XXX', '..X.X', '..X..', 'XXX..', 'XXX..'],
   bubble: ['.XXX.', 'X...X', 'X..XX', 'X...X', '.XXX.'],
   star: ['..X..', '.XXX.', 'XXXXX', '.XXX.', '..X..'],
+  snow: ['X.X.X', '.XXX.', 'XXXXX', '.XXX.', 'X.X.X'],
+  leaf: ['...XX', '..XXX', '.XXX.', 'XXX..', 'X....'],
+  bolt: ['..XX.', '.XX..', 'XXXX.', '..XX.', '.XX..'],
+  coin: ['.XXX.', 'XX.XX', 'XX.XX', 'XX.XX', '.XXX.'],
 };
 
 export function glyphSprite(name, color) {
   return render(GLYPHS[name] || GLYPHS.star, { X: color }, 2);
 }
 
-export function petSprites(type, color) {
+export function petSprites(type, color, scale = 3) {
   const rows = PETS[type] || PETS.slime;
   const pal = {
     B: color, b: shade(color, -0.3), W: '#f4efe6', K: '#1b1010', Y: '#f2c14e',
@@ -194,7 +205,7 @@ export function petSprites(type, color) {
   };
   const w = rows[0].length;
   const hop = ['.'.repeat(w), ...rows.slice(0, -1)];
-  return [render(rows, pal, 3), render(hop, pal, 3)];
+  return [render(rows, pal, scale), render(hop, pal, scale)];
 }
 
 // Tiny Clawd used for sub-agents walking around.

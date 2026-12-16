@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const WebSocket = require('ws');
@@ -87,11 +88,64 @@ const permissions = createPermissions({
   visibleWindows: sessionId => [sessionId, '*'].some(k => [...(watchers.get(k) || [])].some(ws => ws.visible && ws.readyState === WebSocket.OPEN)),
 });
 
+// ---- the Claude Code mod ----
+// When the crab-quest mod plays in Claude Code, it is the one that counts: it
+// sends each event with what it scored (header x-crab-source: mod) and writes
+// the shared profile files itself. Meanwhile this server ignores its own curl
+// hooks, never scores, and re-reads the profile before showing or changing it.
+
+const MOD_TTL_MS = 60 * 1000;
+const MOD_FILE = path.join(profile.dataDir, 'mod-active.json');
+let modUntil = 0;
+let modWasActive = false;
+let modWrittenAt = 0;
+try { modUntil = JSON.parse(fs.readFileSync(MOD_FILE, 'utf8')).until || 0; } catch { /* never seen */ }
+
+function modActive() {
+  const active = Date.now() < modUntil;
+  if (active !== modWasActive) {
+    modWasActive = active;
+    profile.setShared(active); // first: it saves progress still waiting to be written
+    profile.reload();
+    console.log(`${new Date().toLocaleTimeString()} [mod] ${active ? 'the Claude Code mod plays: it counts, this server shows' : 'the mod went quiet: this server counts again'}`);
+  }
+  return active;
+}
+
+function modSeen(req) {
+  if (req.get('x-crab-source') !== 'mod') return false;
+  modUntil = Date.now() + MOD_TTL_MS;
+  if (Date.now() - modWrittenAt > 10000) {
+    modWrittenAt = Date.now();
+    try { fs.writeFileSync(MOD_FILE, JSON.stringify({ until: modUntil })); } catch { /* read-only data folder */ }
+  }
+  modActive();
+  return true;
+}
+
+// An event the mod already scored: shown, never counted again.
+function onModHook(body) {
+  const mod = body._mod || {};
+  delete body._mod;
+  profile.reload();
+  if (body.hook_event_name === 'ProfileChanged') return broadcastProfile(mod.outcome || null);
+  if (!body.session_id || isDuplicate(body)) return;
+  const evt = normalize(body);
+  if (evt.mcp) evt.mcp.slot = mod.mcpSlot != null ? mod.mcpSlot : (profile.snapshot().mcpSlots[evt.mcp.server] ?? -1);
+  const s = store.recordHook(body, evt);
+  const b = mod.boss || null;
+  if (b) s.fight.boss = ['spawn', 'hit', 'heal'].includes(b.event) ? { id: b.id, name: b.name, hp: b.hp, max: b.max, since: b.since, hits: b.hits } : null;
+  broadcast(s.id, { type: 'event', event: evt, session: store.snapshot(s), boss: b });
+  broadcastProfile(mod.outcome || null);
+  log(evt);
+}
+
 function syncMessage(s) {
   return { type: 'sync', session: store.snapshot(s), recent: s.events.slice(-12) };
 }
 
 wss.on('connection', (ws, req) => {
+  if (modActive()) profile.reload();
   const sessionId = new URL(req.url, 'http://localhost').searchParams.get('session');
   subscribe(sessionId || '*', ws);
   const targets = sessionId ? (store.has(sessionId) ? [store.get(sessionId)] : []) : store.list();
@@ -117,6 +171,8 @@ function isDuplicate(body) {
 app.post('/hook', (req, res) => {
   res.json({ ok: true }); // never make Claude Code wait on the game
   const body = req.body || {};
+  if (modSeen(req)) return onModHook(body);
+  if (modActive()) return; // the mod sends this same event, already scored
   if (!body.session_id || isDuplicate(body)) return;
   const evt = normalize(body);
   const s = store.recordHook(body, evt);
@@ -128,7 +184,34 @@ app.post('/hook', (req, res) => {
 
 // Long-polled by scripts/permission-hook.js.
 app.post('/permission', async (req, res) => {
+  if (modActive()) return res.json({}); // the mod asks the game itself
   res.json(await permissions.wait(req.body || {}));
+});
+
+// The mod's own endpoints: a heartbeat, and permission prompts it relays.
+app.post('/api/mod/ping', (req, res) => {
+  modSeen(req);
+  const dir = req.body && req.body.dataDir;
+  if (dir && path.resolve(dir) !== path.resolve(profile.dataDir)) {
+    console.log(`${new Date().toLocaleTimeString()} [mod] warning: the mod plays from ${dir}, this server from ${profile.dataDir}; point both at one folder to share the profile`);
+  }
+  res.json({ ok: true, dataDir: profile.dataDir });
+});
+app.post('/api/mod/permission', (req, res) => {
+  modSeen(req);
+  res.json({ id: permissions.fromMod(req.body || {}) });
+});
+app.get('/api/mod/permission/:id', async (req, res) => {
+  res.json({ behavior: await permissions.modDecision(req.params.id, Number(req.query.wait) || 0) });
+});
+app.post('/api/mod/permission/:id/done', (req, res) => {
+  permissions.modDone(req.params.id, req.body && req.body.behavior);
+  res.json({ ok: true });
+});
+// While the mod plays, the files on disk are the truth: read them first.
+app.use('/api', (_req, _res, next) => {
+  if (modActive()) profile.reload();
+  next();
 });
 app.get('/api/token', permissions.token);
 app.post('/api/permission/:id', permissions.decide);
@@ -145,7 +228,7 @@ app.post('/statusline', (req, res) => {
   const s = store.recordStatusline(body);
   const snap = store.snapshot(s);
   broadcast(s.id, { type: 'stats', session: snap });
-  applyProgress(progress.fromUsage(s.id, snap));
+  if (!modActive()) applyProgress(progress.fromUsage(s.id, snap));
 });
 
 // ---- read API ----
@@ -173,7 +256,7 @@ setInterval(() => {
     if (after === before) continue;
     const snap = store.snapshot(s);
     broadcast(s.id, { type: 'stats', session: snap });
-    applyProgress(progress.fromUsage(s.id, snap));
+    if (!modActive()) applyProgress(progress.fromUsage(s.id, snap));
   }
 }, TOKEN_REFRESH_MS).unref();
 

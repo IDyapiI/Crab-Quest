@@ -47,10 +47,12 @@ bosses. Everything you do earns XP and gold to spend in the village shop.
 - **Picture-in-picture** keeps a live mini view on top of your other windows.
 
 **Progression**
-- A persistent local profile: levels 1–99, gold, 41 achievements.
-- **Boss fights**: three failures in a row summon a boss matched to the error. Successful tool calls defeat it.
+- A persistent local profile: levels with no cap (a new banner every 25), gold, 41 achievements.
+- **Boss fights**: three failures in a row summon a boss matched to the error. Successful tool calls defeat it. Heavy token days bring tougher ones.
+- **Project villages**: each project grows its own village, with buildings that reflect the work done there. See them all on the **world map**, and place your furniture in **build mode**.
+- **Companions evolve** as you work with them: Baby, Grown, Ascended.
 - **Daily quests**: three small challenges a day.
-- A **shop** with 86 items: skins, hats, companions, trails, map themes, house furniture, titles, legendaries and boss loot.
+- A **shop** with 121 items: skins, hats, companions, trails, map themes, house furniture, titles, legendaries and boss loot.
 - Clawd's **house** (trophies, aquarium, your furniture), and **fishing** on the bridge.
 - Stats by day, week and month, by tool and by project.
 
@@ -160,9 +162,11 @@ server drops exact duplicates, but only send them once.
 | --- | --- |
 | `S` | Shop |
 | `Q` | Journal: daily quests, session quests, villagers, achievements |
-| `P` | Profile: stats, loadout, history, settings, transcript sync |
+| `P` | Profile: stats, loadout, history, settings, transcript sync (no rewards) |
 | `G` | Statistics |
 | `V` | Village guide (or click a villager) |
+| `W` | World map: every project's village |
+| `B` | Build mode: place furniture in the village |
 | `E` | Enter / leave the house |
 | `F` | Go fishing on the bridge, `Space` to reel in |
 | `I` | Picture-in-picture |
@@ -217,6 +221,34 @@ default), Claude Code shows its usual prompt in the terminal.
 - `AskUserQuestion` and plan approvals always stay in the terminal.
 - Claude Code doesn't show its own dialog while the hook is waiting. That's why the game only waits when you can actually see it.
 
+### Importing past sessions
+
+Sessions that ran while the server was off can be brought in from their
+transcripts:
+
+```bash
+npm run sync               # history, stats and villager ranks
+npm run sync -- --rewards  # also XP and gold for tool calls never counted
+```
+
+Only what hasn't been counted yet is added, so running it again is safe. It
+goes through the running server when there is one. Claude Code deletes old
+transcripts after a while (`cleanupPeriodDays`, 30 days by default), so older
+sessions can't be recovered.
+
+### Playing with the Claude Code mod
+
+Crab Quest also exists as a Claude Code mod (`crab-quest`) that draws the
+village in a pane beside the chat. The mod and this server share one profile:
+the mod reads and writes `data/profile.json` and `data/sessions.json` itself,
+and sends this server every event with what it already scored.
+
+While the mod pings it (`/api/mod/ping`, header `x-crab-source: mod`), this
+server stops counting its own hooks, re-reads the profile files before every
+read or change, and writes changes at once. It goes back to counting a minute
+after the mod goes quiet. Nothing is counted twice, and the browser game, its
+shop and its fishing keep working.
+
 ## Privacy and security
 
 - **Local only.** The server listens on `127.0.0.1`. It rejects requests whose `Host` or `Origin` isn't local, and cross-site WebSocket connections. Other websites open in your browser can't read your sessions or inject events.
@@ -266,6 +298,7 @@ server/            Express + WebSocket
   progress.js      events → progression, boss fights
   catalog.js       achievements, shop items, fish, daily quests
   boss.js          boss state machine
+  villages.js      one village per project, from the session history
   permissions.js   in-game permission prompts
   api.js           /api/* (profile, shop, stats, history, sync)
   pricing.js       model prices and context windows
@@ -276,9 +309,11 @@ public/js/         ES modules, no build
   sprites.js       procedural pixel art
   tools.js         tool → villager mapping, villager data
   cosmetics.js     skins, hats, pets, trails, map themes
+  village.js       village buildings, flags, furniture spots
+  worldmap.js      the world map
   shop.js, panels.js, guide.js, house.js, decor.js, bossfight.js, fx.js, pip.js
 plugin/            Claude Code plugin (event hooks)
-scripts/           setup, status line, autostart, permission hook
+scripts/           setup, status line, autostart, permission hook, sync
 docs/              README screenshots
 ```
 

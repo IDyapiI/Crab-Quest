@@ -61,8 +61,52 @@ module.exports = function permissions({ getSettings, visibleWindows, broadcastAl
     res.json({ token: TOKEN });
   }
 
+  // ---- requests the Claude Code mod relays: it holds the hook and polls ----
+
+  const decided = new Map(); // id -> behavior, until the mod collects it
+  const waiters = new Map(); // id -> [resolve]
+
+  function fromMod(body) {
+    const id = crypto.randomBytes(8).toString('hex');
+    const waitS = Math.max(10, Math.min(300, Number(body.wait) || 45));
+    const request = {
+      id, sessionId: body.sessionId || null, tool: String(body.tool || '?'),
+      detail: String(body.detail || '').slice(0, 300), cwd: body.cwd || null, expiresAt: Date.now() + waitS * 1000,
+    };
+    const done = decision => {
+      clearTimeout(pending.get(id) && pending.get(id).timer);
+      pending.delete(id);
+      if (decision.behavior) decided.set(id, decision.behavior);
+      for (const resolve of waiters.get(id) || []) resolve(decision.behavior || null);
+      waiters.delete(id);
+      broadcastAll({ type: 'permission_done', id, behavior: decision.behavior || null });
+    };
+    pending.set(id, { request, done, timer: setTimeout(() => done({}), waitS * 1000) });
+    broadcastAll({ type: 'permission', request });
+    return id;
+  }
+
+  // Resolves the decision for a mod request, waiting up to `ms` for one.
+  function modDecision(id, ms) {
+    if (decided.has(id)) return Promise.resolve(decided.get(id));
+    if (!pending.has(id)) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const list = waiters.get(id) || [];
+      const timer = setTimeout(() => resolve(null), Math.max(0, Math.min(ms, 5000)));
+      list.push(b => { clearTimeout(timer); resolve(b); });
+      waiters.set(id, list);
+    });
+  }
+
+  // The mod got its answer (or gave up): drop the request everywhere.
+  function modDone(id, behavior) {
+    const p = pending.get(id);
+    if (p) p.done({ behavior: behavior || null });
+    decided.delete(id);
+  }
+
   const list = () => [...pending.values()].map(p => p.request);
 
   token.value = TOKEN;
-  return { wait, decide, token, list, isLocalRequest };
+  return { wait, decide, token, list, isLocalRequest, fromMod, modDecision, modDone };
 };
