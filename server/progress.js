@@ -14,6 +14,7 @@ function merge(outcomes) {
     out.daily.push(...(o.daily || []));
     if (o.drop) out.drop = o.drop;
     if (o.bossGold) out.bossGold = o.bossGold;
+    if (o.petEvolved) out.petEvolved = o.petEvolved;
   }
   return out;
 }
@@ -37,11 +38,16 @@ function fromEvent(evt, snap, session) {
   if (evt.hook === 'SubagentStart') outs.push(profile.onSubagent(evt.sessionId));
   if (evt.hook === 'PostCompact') outs.push(profile.onCompact(evt.sessionId));
   outs.push(fromUsage(evt.sessionId, snap));
+  // A daily token tier crossed: a boss shows up in the session doing the work.
+  if (!bossEvent && !session.fight.boss) {
+    const tier = profile.claimBossTier();
+    if (tier) bossEvent = { ...boss.spawn(session.fight, evt, profile.snapshot().level, tier), tier };
+  }
   return { outcome: merge(outs), bossEvent };
 }
 
 function fromUsage(sessionId, snap) {
-  return profile.onUsage(sessionId, (snap.tokens && snap.tokens.total) || 0, snap.cost);
+  return profile.onUsage(sessionId, (snap.tokens && snap.tokens.total) || 0, snap.cost, snap.days);
 }
 
 const isEmpty = out => !out.xp && !out.gold && !out.levelUp && !out.achievements.length && !out.daily.length;

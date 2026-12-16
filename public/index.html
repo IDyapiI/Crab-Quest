@@ -40,6 +40,7 @@
       <button class="btn" id="btn-grid" type="button">&#9638; WATCH ALL</button>
       <button class="btn ghost" data-open="profile" type="button">P · PROFILE</button>
       <button class="btn ghost" data-open="stats" type="button">G · STATS</button>
+      <button class="btn ghost" data-world type="button">W · WORLD MAP</button>
       <button class="btn ghost" data-guide type="button">V · VILLAGE GUIDE</button>
       <button class="btn ghost" id="btn-help" type="button">? HOW TO PLAY</button>
     </div>
@@ -54,7 +55,7 @@
         <li>The weather follows the context window: rain, snow, then storm.</li>
         <li>Every tool call earns XP. Spend gold in the shop; new decorations appear as you level up.</li>
       </ol>
-      <p class="keys"><kbd>S</kbd> shop &nbsp; <kbd>Q</kbd> journal &nbsp; <kbd>P</kbd> profile &nbsp; <kbd>G</kbd> stats &nbsp; <kbd>V</kbd> village guide<br><kbd>E</kbd> home &nbsp; <kbd>F</kbd> fish (<kbd>Space</kbd> to reel) &nbsp; <kbd>I</kbd> picture-in-picture &nbsp; <kbd>C</kbd> CRT filter &nbsp; <kbd>D</kbd> debug &nbsp; <kbd>Esc</kbd> back</p>
+      <p class="keys"><kbd>S</kbd> shop &nbsp; <kbd>Q</kbd> journal &nbsp; <kbd>P</kbd> profile &nbsp; <kbd>G</kbd> stats &nbsp; <kbd>V</kbd> village guide &nbsp; <kbd>W</kbd> world map &nbsp; <kbd>B</kbd> build mode (place furniture)<br><kbd>E</kbd> home &nbsp; <kbd>F</kbd> fish (<kbd>Space</kbd> to reel) &nbsp; <kbd>I</kbd> picture-in-picture &nbsp; <kbd>C</kbd> CRT filter &nbsp; <kbd>D</kbd> debug &nbsp; <kbd>Esc</kbd> back</p>
       <form method="dialog"><button class="btn">OK</button></form>
     </dialog>
   </section>
@@ -102,6 +103,8 @@
           <button class="btn small ghost" data-open="stats" type="button">G · STATS</button>
           <button class="btn small ghost" data-key="e" type="button">E · HOME</button>
           <button class="btn small ghost" data-key="f" type="button">F · FISH</button>
+          <button class="btn small ghost" data-world type="button">W · WORLD</button>
+          <button class="btn small ghost" data-key="b" type="button">B · BUILD</button>
           <button class="btn small ghost" data-guide type="button">V · GUIDE</button>
         </div>
 
@@ -157,6 +160,15 @@
     <main class="guide" id="guide"></main>
   </section>
 
+  <!-- WORLD MAP: one village per project -->
+  <section id="world-view" class="screen-view" hidden>
+    <header class="topbar">
+      <button class="btn small ghost" id="btn-world-back" type="button">&#9664; BACK</button>
+      <div class="topbar-title"><span class="session-title">WORLD MAP</span></div>
+    </header>
+    <main class="world" id="world-map"></main>
+  </section>
+
   <!-- ALL SESSIONS -->
   <section id="grid-view" class="screen-view" hidden>
     <header class="topbar">
@@ -192,6 +204,8 @@
     <header class="panel-head"><h2 class="win-title">PROFILE</h2><form method="dialog"><button class="btn small ghost" aria-label="Close">✕</button></form></header>
     <div class="panel-body"></div>
   </dialog>
+  <div id="build-picker" class="win build-picker" hidden></div>
+
   <dialog id="stats" class="win panel wide">
     <header class="panel-head"><h2 class="win-title">STATISTICS</h2><form method="dialog"><button class="btn small ghost" aria-label="Close">✕</button></form></header>
     <nav class="panel-tabs"></nav><div class="panel-body"></div>

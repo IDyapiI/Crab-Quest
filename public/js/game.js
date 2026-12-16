@@ -7,6 +7,7 @@ import { STATIONS, GUILD_MASTER, stationKeyFor, mcpStation } from './tools.js';
 import * as fx from './fx.js';
 import { createCosmetics } from './cosmetics.js';
 import { drawDecor } from './decor.js';
+import { villageFor, drawVillage, buildingsFor, decorSlotAt, drawBuildSlots } from './village.js';
 import { drawHouse } from './house.js';
 import { stationCounts, tierFor, VILLAGER_TIERS } from './tools.js';
 import { createBossFight } from './bossfight.js';
@@ -39,7 +40,7 @@ function loadAssets() {
 const tileOf = p => [Math.round(p.x / STILE), Math.round(p.y / STILE)];
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
-export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerClick = null } = {}) {
+export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerClick = null, onBuildSlot = null } = {}) {
   const A = loadAssets();
   const ctx = canvasEl.getContext('2d');
   canvasEl.width = WIDTH;
@@ -74,6 +75,8 @@ export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerC
     session: null,
     level: 1,
     hover: null,
+    build: false,     // build mode: place furniture on the village's spots
+    buildHover: null, // spot under the cursor in build mode
   };
 
   function addVillager(key, station) {
@@ -371,7 +374,7 @@ export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerC
   function toggleHouse() {
     if (mini) return;
     state.house.open = !state.house.open;
-    if (state.house.open) stopFishing();
+    if (state.house.open) { stopFishing(); toggleBuild(false); }
   }
 
   function drawHouseLayer() {
@@ -548,6 +551,18 @@ export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerC
     }
   }
 
+  // A new building in this project's village gets a banner (not on first sight).
+  let built = null;
+  function announceBuildings(village) {
+    if (!village) return;
+    const ids = buildingsFor(village).map(b => b.id);
+    if (built && built.key === village.key) {
+      const fresh = ids.find(id => !built.ids.includes(id));
+      if (fresh) banner(`${village.name.toUpperCase()} BUILT A ${buildingsFor(village).find(b => b.id === fresh).name.toUpperCase()}!`, '#e0c3fc', { timer: 260 });
+    }
+    built = { key: village.key, ids };
+  }
+
   function setSession(snap) {
     if (!snap) return;
     // The quest board villager calls out when the quest list changes.
@@ -602,6 +617,10 @@ export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerC
       fx.stars(state.particles, state.hero.x + STILE / 2, state.hero.y);
       fireworks(6);
     }
+    if (outcome.petEvolved) setTimeout(() => {
+      banner(`${outcome.petEvolved.name.toUpperCase()} IS NOW ${outcome.petEvolved.stageName.toUpperCase()}!`, '#63d471', { timer: 260 });
+      fx.stars(state.particles, state.hero.x + STILE / 2, state.hero.y);
+    }, 400);
     (outcome.daily || []).forEach((d, i) => setTimeout(() => {
       banner(`DAILY QUEST: ${d.text} +${d.gold} G`, '#63d471', { timer: 240 });
       fx.stars(state.particles, state.hero.x + STILE / 2, state.hero.y);
@@ -916,6 +935,10 @@ export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerC
     }
     ctx.drawImage(background(Math.floor(state.tick / 40), look.theme), 0, 0);
     const decorLights = drawDecor(ctx, state.level, state.tick);
+    const village = villageFor(state.session && state.session.project);
+    decorLights.push(...drawVillage(ctx, village, state.tick));
+    announceBuildings(village);
+    if (state.build) drawBuildSlots(ctx, village, state.tick, state.buildHover);
     drawSorted();
     drawFishing();
     drawHouseHint();
@@ -935,14 +958,46 @@ export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerC
   schedule(loopId);
 
   // Hover shows villager names.
-  const onMove = e => {
+  const mapPoint = e => {
     const r = canvasEl.getBoundingClientRect();
-    const x = (e.clientX - r.left) * (WIDTH / r.width), y = (e.clientY - r.top) * (HEIGHT / r.height);
+    return [(e.clientX - r.left) * (WIDTH / r.width), (e.clientY - r.top) * (HEIGHT / r.height)];
+  };
+  const currentVillage = () => villageFor(state.session && state.session.project);
+  const onMove = e => {
+    const [x, y] = mapPoint(e);
+    if (state.build) {
+      state.hover = null;
+      state.buildHover = decorSlotAt(currentVillage(), x, y);
+      canvasEl.style.cursor = state.buildHover != null ? 'pointer' : '';
+      return;
+    }
     state.hover = [...villagers.values()].find(v => x >= v.x && x < v.x + STILE && y >= v.y - 20 && y < v.y + STILE) || null;
     canvasEl.style.cursor = state.hover ? 'pointer' : '';
   };
-  const onLeave = () => { state.hover = null; };
-  const onClick = () => { if (state.hover && onVillagerClick && !state.house.open) onVillagerClick(state.hover.key); };
+  const onLeave = () => { state.hover = null; state.buildHover = null; };
+  const onClick = e => {
+    if (state.build) {
+      const village = currentVillage();
+      const [x, y] = mapPoint(e);
+      if (onBuildSlot) onBuildSlot(village, decorSlotAt(village, x, y), { x: e.clientX, y: e.clientY });
+      return;
+    }
+    if (state.hover && onVillagerClick && !state.house.open) onVillagerClick(state.hover.key);
+  };
+
+  // Build mode (B): the village's furniture spots blink until it is left.
+  function toggleBuild(on = !state.build) {
+    const village = currentVillage();
+    if (on && (!village || !village.decorSlots)) {
+      banner(village ? 'THIS VILLAGE GETS ITS FIRST SPOT AT LEVEL 3' : 'NO VILLAGE HERE TO BUILD IN', '#9a93b5', { timer: 200 });
+      return;
+    }
+    if (on) state.house.open = false; // the spots are outside
+    state.build = on;
+    state.buildHover = null;
+    if (on) banner('BUILD MODE · CLICK A GLOWING SPOT · B TO EXIT', '#f2c14e', { sticky: true, id: 'build' });
+    else if (state.banner && state.banner.id === 'build') state.banner = null;
+  }
   if (!mini) {
     canvasEl.addEventListener('mousemove', onMove);
     canvasEl.addEventListener('mouseleave', onLeave);
@@ -960,6 +1015,7 @@ export function createGame(canvasEl, { mini = false, onCatch = null, onVillagerC
     toggleFishing: () => (state.fishing ? stopFishing() : startFishing()),
     reel,
     toggleHouse,
+    toggleBuild,
     setFrameSource,
     handleBoss: e => fight.onEvent(e, state.hero),
     setFishTable: table => { state.fishTable = table; },

@@ -1,6 +1,6 @@
 {
   "name": "crab-quest",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "A retro RPG that plays out your Claude Code sessions",
   "license": "MIT",
@@ -21,7 +21,8 @@
   "scripts": {
     "start": "node server/index.js",
     "setup": "node scripts/setup.js",
-    "uninstall-hooks": "node scripts/setup.js --uninstall"
+    "uninstall-hooks": "node scripts/setup.js --uninstall",
+    "sync": "node scripts/sync.js"
   },
   "engines": {
     "node": ">=16"

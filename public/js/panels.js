@@ -145,7 +145,9 @@ export function createProfilePanel(dialog, { getProfile, getItems, preview, getT
       <h3 class="sub">LOADOUT</h3>
       <div class="loadout">${slots.map(([k, label]) => {
         const it = items[p.loadout[k]];
-        return `<div class="slot-box">${it ? `<img src="${preview(it)}" alt="">` : '<span class="none">—</span>'}<small>${label}</small><b>${esc(it ? it.name : 'None')}</b></div>`;
+        const pet = k === 'companion' && it && p.pets && p.pets[it.id];
+        const evo = pet ? `<small>${pet.stageName.toUpperCase()} · ${pet.next ? `${pet.xp}/${pet.next}` : `${pet.xp} · MAX`}</small>` : '';
+        return `<div class="slot-box">${it ? `<img src="${preview(it)}" alt="">` : '<span class="none">—</span>'}<small>${label}</small><b>${esc(it ? it.name : 'None')}</b>${evo}</div>`;
       }).join('')}</div>
       <h3 class="sub">SETTINGS</h3>
       <div class="settings">
@@ -179,7 +181,7 @@ export function createProfilePanel(dialog, { getProfile, getItems, preview, getT
     msg.textContent = 'Reading transcripts…';
     const r = await fetch('/api/sync', { method: 'POST' }).then(x => x.json());
     await render();
-    dialog.querySelector('.sync-msg').textContent = r.error ? r.error : `Synced ${r.imported} transcripts (${r.skipped} empty).`;
+    dialog.querySelector('.sync-msg').textContent = r.error ? r.error : `Synced ${r.transcripts} transcripts: ${r.newSessions} new sessions (${r.skipped} empty).`;
   });
 
   return {
@@ -201,7 +203,7 @@ export function createStatsPanel(dialog) {
   function columns(rows, key, label, format, cls) {
     if (!rows.length) return '<p class="muted">No activity yet.</p>';
     const max = Math.max(1, ...rows.map(r => r[key]));
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString('en-CA');
     return `<figure class="chart ${cls}">
       <figcaption>${label} <span class="muted">· max ${format(max)}</span></figcaption>
       <div class="cols">${rows.map(r => {
@@ -225,12 +227,17 @@ export function createStatsPanel(dialog) {
       body.innerHTML = '<p class="muted">Loading…</p>';
       data = await getJson(`/api/stats?days=${range}`);
     }
-    const t = data.totals;
+    // 30 days and 12 weeks are fixed windows: their tiles add up what the chart shows,
+    // and the 90 days / all time choice only applies to the other tabs.
+    const fixed = tab === 'daily' || tab === 'weekly';
+    const t = fixed
+      ? data[tab].reduce((a, r) => ({ sessions: a.sessions + r.sessions, tokens: a.tokens + r.tokens, tools: a.tools + r.tools, cost: a.cost + r.cost }), { sessions: 0, tokens: 0, tools: 0, cost: 0 })
+      : data.totals;
     const head = `
-      <div class="range">
+      ${fixed ? '' : `<div class="range">
         <button type="button" class="tab${range === '90' ? ' on' : ''}" data-range="90">LAST 90 DAYS</button>
         <button type="button" class="tab${range === 'all' ? ' on' : ''}" data-range="all">ALL TIME</button>
-      </div>
+      </div>`}
       <div class="stat-tiles four">
         ${[['Sessions', fmt(t.sessions)], ['Tokens', fmt(t.tokens)], ['Tool calls', fmt(t.tools)], ['Cost', money(t.cost)]]
           .map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}
